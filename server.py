@@ -3,8 +3,8 @@ import threading
 import config
 import protocol
 import file_transfer
-import file_integrity  
-import ST5_commands  
+import file_integrity
+import ST5_commands
 import logger
 
 active_clients: dict[str, socket.socket] = {}
@@ -49,7 +49,6 @@ def get_online_users() -> list[str]:
 
 
 def _level_for(response: str | None) -> str:
-    """Pick the log level from the protocol status at the start of a reply."""
     status = (response or "").split("|")[0].strip().upper()
     if status == "FILE_ERROR":
         return "ERROR"

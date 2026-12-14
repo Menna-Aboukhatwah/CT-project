@@ -63,7 +63,6 @@ def receive_file_in_chunks(
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     received = 0
 
-    # Consume any buffered bytes from protocol.recv_line() first
     buffered = protocol._socket_buffers.get(sock.fileno())
 
     with open(dest_path, "wb") as file_obj:
@@ -238,7 +237,6 @@ def dispatch_file_command(
     compute_hash_fn=None,
     verify_hash_fn=None,
 ) -> str | None:
-    """Clean helper called by server.py for file commands."""
     if command == "LIST_FILES":
         return handle_list_files(server_dir)
     if command == "UPLOAD" and len(args) == 3:

@@ -5,7 +5,6 @@ DELIMITER = "|"
 MESSAGE_END = "\n"
 ENCODING = config.ENCODING
 
-# Keep per-socket unread bytes so TCP stream chunking never loses trailing data
 _socket_buffers: dict[int, bytearray] = {}
 
 COMMAND_ARGUMENTS = {
@@ -23,7 +22,6 @@ COMMAND_ARGUMENTS = {
 
 
 def recv_line(sock: socket.socket, buffer_size: int = config.BUFFER_SIZE) -> str:
-    """Read a single newline-delimited protocol line from a TCP socket."""
     fd = sock.fileno()
     buf = _socket_buffers.setdefault(fd, bytearray())
 
@@ -46,7 +44,6 @@ def recv_line(sock: socket.socket, buffer_size: int = config.BUFFER_SIZE) -> str
 
 
 def clear_socket_buffer(sock: socket.socket) -> None:
-    """Remove buffered bytes when a socket is closed."""
     _socket_buffers.pop(sock.fileno(), None)
 
 
