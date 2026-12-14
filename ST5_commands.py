@@ -40,7 +40,6 @@ def run_command(requested_command: str, username: str | None = None) -> str:
     username is not used yet, but it is accepted so this function matches
     the run_command_handler(requested_cmd, username) call in protocol.py.
     """
-    # The server does not change the case of the arguments, so do it here
     command = requested_command.strip().upper()
 
     # 1. Allow-list check: reject anything that is not approved
