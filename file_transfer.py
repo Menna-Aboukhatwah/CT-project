@@ -1,7 +1,12 @@
 from pathlib import Path
 import socket
+import threading
 import config
 import protocol
+
+
+_uploads_in_progress: set[str] = set()
+_uploads_lock = threading.Lock()
 
 
 def sanitize_filename(raw_filename: str) -> str | None:
@@ -92,7 +97,7 @@ def receive_file_in_chunks(
     return received
 
 
-def handle_upload(
+def _receive_upload(
     sock: socket.socket,
     username: str,
     raw_filename: str,
@@ -104,6 +109,9 @@ def handle_upload(
     filename = sanitize_filename(raw_filename)
     if not filename:
         return protocol.create_response("ERROR", f"Invalid filename '{raw_filename}'")
+
+    if verify_hash_fn is None:
+        return protocol.create_response("ERROR", "SHA-256 verification is required; upload rejected")
 
     try:
         file_size = int(size_str)
@@ -127,19 +135,47 @@ def handle_upload(
         temp_path.unlink(missing_ok=True)
         return protocol.create_response("ERROR", f"Upload failed for '{filename}': {exc}")
 
-    # Student 4 Hook: verify SHA-256 after receiving all chunks
-    if verify_hash_fn is not None:
+    # Student 4: verify SHA-256 before accepting the uploaded file.
+    try:
         is_valid, actual_hash = verify_hash_fn(temp_path, expected_hash)
-        if not is_valid:
-            temp_path.unlink(missing_ok=True)
-            return f"FILE_ERROR | {filename} | Hash mismatch (got {actual_hash})"
-        temp_path.replace(dest_path)
-        return f"FILE_OK | {filename} | {actual_hash}"
+    except (OSError, TypeError, ValueError) as exc:
+        temp_path.unlink(missing_ok=True)
+        return protocol.create_response("ERROR", f"SHA-256 verification failed: {exc}")
+
+    if not is_valid:
+        temp_path.unlink(missing_ok=True)
+        return f"FILE_ERROR | {filename} | Hash mismatch (got {actual_hash})"
 
     temp_path.replace(dest_path)
-    return protocol.create_response(
-        "OK", f"Uploaded '{filename}' ({file_size} bytes) by {username}"
-    )
+    return f"FILE_OK | {filename} | {actual_hash}"
+
+
+def handle_upload(
+    sock: socket.socket,
+    username: str,
+    raw_filename: str,
+    size_str: str,
+    expected_hash: str = "",
+    server_dir: Path = config.SERVER_FILES_DIR,
+    verify_hash_fn=None,
+) -> str:
+    filename = sanitize_filename(raw_filename)
+    if not filename:
+        return protocol.create_response("ERROR", f"Invalid filename '{raw_filename}'")
+
+    with _uploads_lock:
+        if filename in _uploads_in_progress:
+            return protocol.create_response(
+                "ERROR", f"'{filename}' is being uploaded by another user. Try again shortly"
+            )
+        _uploads_in_progress.add(filename)
+    try:
+        return _receive_upload(
+            sock, username, raw_filename, size_str, expected_hash, server_dir, verify_hash_fn
+        )
+    finally:
+        with _uploads_lock:
+            _uploads_in_progress.discard(filename)
 
 
 def handle_download(
@@ -153,14 +189,20 @@ def handle_download(
     if not filename:
         return protocol.create_response("ERROR", f"Invalid filename '{raw_filename}'")
 
+    if compute_hash_fn is None:
+        return protocol.create_response("ERROR", "SHA-256 calculation is required; download rejected")
+
     source_path = server_dir / filename
     if not source_path.is_file():
         return protocol.create_response("ERROR", f"File '{filename}' not found on server")
 
     file_size = source_path.stat().st_size
 
-    # Student 4 Hook: calculate SHA-256 before transfer
-    expected_hash = compute_hash_fn(source_path) if compute_hash_fn else "NOT_COMPUTED"
+    # Student 4: calculate SHA-256 before sending file metadata or file bytes.
+    try:
+        expected_hash = compute_hash_fn(source_path)
+    except (OSError, TypeError, ValueError) as exc:
+        return protocol.create_response("ERROR", f"SHA-256 calculation failed: {exc}")
 
     meta_header = f"FILE_META|{filename}|{file_size}|{expected_hash}"
     sock.sendall(protocol.frame_message(meta_header))
@@ -232,11 +274,17 @@ def upload_file_from_client(
     if not file_path.is_file():
         return False, f"ERROR | Local file not found: '{file_path}'"
 
+    if compute_hash_fn is None:
+        return False, "ERROR | SHA-256 calculation is required; upload rejected"
+
     filename = file_path.name
     file_size = file_path.stat().st_size
 
-    # Student 4 Hook: compute SHA-256 before sending
-    file_hash = compute_hash_fn(file_path) if compute_hash_fn else "NOT_COMPUTED"
+    # Student 4: calculate SHA-256 before sending the upload request.
+    try:
+        file_hash = compute_hash_fn(file_path)
+    except (OSError, TypeError, ValueError) as exc:
+        return False, f"ERROR | SHA-256 calculation failed: {exc}"
 
     sock.sendall(protocol.frame_message(f"UPLOAD|{filename}|{file_size}|{file_hash}"))
     ready_reply = protocol.recv_line(sock)
@@ -247,67 +295,3 @@ def upload_file_from_client(
     final_reply = protocol.recv_line(sock)
     is_ok = final_reply.upper().startswith(("OK", "FILE_OK"))
     return is_ok, final_reply
-
-
-def download_file_to_client(
-    sock: socket.socket,
-    raw_filename: str,
-    downloads_dir: Path = config.DOWNLOADS_DIR,
-    verify_hash_fn=None,
-    show_progress: bool = True,
-) -> tuple[bool, str]:
-    filename = sanitize_filename(raw_filename)
-    if not filename:
-        return False, f"ERROR | Invalid filename '{raw_filename}'"
-
-    sock.sendall(protocol.frame_message(f"DOWNLOAD|{filename}"))
-    header_line = protocol.recv_line(sock)
-
-    cmd, args = protocol.parse_message(header_line)
-    if cmd != "FILE_META":
-        return False, header_line
-
-    if len(args) != 3:
-        return False, f"ERROR | Malformed FILE_META header: '{header_line}'"
-
-    meta_filename, size_str, expected_hash = args
-    safe_name = sanitize_filename(meta_filename)
-    if not safe_name:
-        return False, f"ERROR | Unsafe filename in metadata: '{meta_filename}'"
-
-    try:
-        file_size = int(size_str)
-        if file_size < 0:
-            return False, f"ERROR | Invalid file size in metadata: '{size_str}'"
-    except ValueError:
-        return False, f"ERROR | Invalid file size in metadata: '{size_str}'"
-
-    downloads_dir.mkdir(parents=True, exist_ok=True)
-    dest_path = downloads_dir / safe_name
-    temp_path = downloads_dir / f".{safe_name}.download.tmp"
-
-    try:
-        receive_file_in_chunks(
-            sock,
-            temp_path,
-            file_size,
-            chunk_size=config.BUFFER_SIZE,
-            show_progress=show_progress,
-        )
-    except (ConnectionError, OSError) as exc:
-        temp_path.unlink(missing_ok=True)
-        return False, f"ERROR | Download interrupted: {exc}"
-
-    # Student 4 Hook: verify SHA-256 after saving received chunks
-    if verify_hash_fn is not None:
-        is_valid, _ = verify_hash_fn(temp_path, expected_hash)
-        if not is_valid:
-            temp_path.unlink(missing_ok=True)
-            sock.sendall(protocol.frame_message(f"FILE_ERROR|{safe_name}"))
-            ack = protocol.recv_line(sock)
-            return False, ack
-
-    temp_path.replace(dest_path)
-    sock.sendall(protocol.frame_message(f"FILE_OK|{safe_name}"))
-    ack = protocol.recv_line(sock)
-    return ack.upper().startswith("OK"), ack

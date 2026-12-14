@@ -141,6 +141,9 @@ def do_download(sock: socket.socket, name_text: str) -> None:
 
 
 def handle_command(sock: socket.socket, line: str) -> bool:
+    for name in ("UPLOAD", "DOWNLOAD"):
+        if line.upper().startswith(name + "|"):
+            line = f"{name} {line[len(name) + 1:].split('|')[0].strip()}"
     parts = line.split(None, 1)
     command = parts[0].upper()
     argument = parts[1].strip() if len(parts) > 1 else ""

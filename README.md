@@ -19,6 +19,7 @@ Communication Technology final project: a Python TCP server that handles multipl
 | `file_integrity.py` | SHA-256 calculation and verification |
 | `ST5_commands.py` | Allow-listed `RUN` commands |
 | `logger.py` | Writes events to `server.log` |
+| `demo_hash_mismatch.py` | Optional demo: uploads with a wrong SHA-256 to show the integrity error |
 | `server_files/` | Files available for download; uploads are saved here |
 | `downloads/` | Files downloaded by a client are saved here |
 
@@ -85,4 +86,5 @@ The sender hashes the file before sending and includes the hash in the metadata.
 5. Download a file from another client and show the matching hashes.
 6. `RUN TIME`, `RUN HOSTNAME`, `RUN SERVER_INFO`, then an unsupported command.
 7. Test a missing file and an unknown command.
+   Optional: with the server running, `python demo_hash_mismatch.py` shows a hash mismatch being rejected.
 8. Log out, stop the server and open `server.log`.
