@@ -3,8 +3,8 @@ import threading
 import config
 import protocol
 import file_transfer
-import file_integrity  # Student 4: SHA-256 file integrity
-import ST5_commands  # Student 5: allow-listed RUN commands
+import file_integrity  
+import ST5_commands  
 import logger
 
 active_clients: dict[str, socket.socket] = {}
@@ -114,14 +114,12 @@ def dispatch_request(
             conn,
             username,
             server_dir=config.SERVER_FILES_DIR,
-            # Student 4: SHA-256 file integrity
             compute_hash_fn=file_integrity.calculate_sha256,
             verify_hash_fn=file_integrity.verify_sha256,
         )
         log_event(f"{command}{detail} for '{username}' -> {result}", _level_for(result))
         return result, username, True
 
-    # FILE_META / FILE_OK / FILE_ERROR sent outside a transfer, or anything else
     log_event(f"[{username}] Unsupported command '{command}'.", "WARNING")
     return f"ERROR | Unknown or unsupported command '{command}'", username, True
 
