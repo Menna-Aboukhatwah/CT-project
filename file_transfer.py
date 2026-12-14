@@ -135,7 +135,6 @@ def _receive_upload(
         temp_path.unlink(missing_ok=True)
         return protocol.create_response("ERROR", f"Upload failed for '{filename}': {exc}")
 
-    # Student 4: verify SHA-256 before accepting the uploaded file.
     try:
         is_valid, actual_hash = verify_hash_fn(temp_path, expected_hash)
     except (OSError, TypeError, ValueError) as exc:
@@ -198,7 +197,6 @@ def handle_download(
 
     file_size = source_path.stat().st_size
 
-    # Student 4: calculate SHA-256 before sending file metadata or file bytes.
     try:
         expected_hash = compute_hash_fn(source_path)
     except (OSError, TypeError, ValueError) as exc:
@@ -264,7 +262,6 @@ def dispatch_file_command(
     return None
 
 
-# Client-side transfer helpers (ready for client.py / testing)
 
 def upload_file_from_client(
     sock: socket.socket,
@@ -280,7 +277,6 @@ def upload_file_from_client(
     filename = file_path.name
     file_size = file_path.stat().st_size
 
-    # Student 4: calculate SHA-256 before sending the upload request.
     try:
         file_hash = compute_hash_fn(file_path)
     except (OSError, TypeError, ValueError) as exc:
