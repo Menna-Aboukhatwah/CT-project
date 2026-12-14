@@ -1,6 +1,0 @@
-__pycache__/
-*.pyc
-server.log
-downloads/*
-!downloads/.gitkeep
-.*.tmp
